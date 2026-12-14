@@ -75,6 +75,27 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;
+
+    // Flutter only pauses rendering once it considers every window hidden, but
+    // it treats any resize as a window becoming visible, and never notices that
+    // its child view is hidden along with this window. Without this, GIFs keep
+    // animating in the background. Runs after the base handler, which resizes
+    // the child view.
+    case WM_SIZE:
+    case WM_SHOWWINDOW: {
+      const LRESULT handled =
+          Win32Window::MessageHandler(hwnd, message, wparam, lparam);
+      // WM_SHOWWINDOW arrives before the visibility actually changes.
+      const bool visible =
+          message == WM_SHOWWINDOW ? wparam != 0 : ::IsWindowVisible(hwnd) != 0;
+      if (!visible && flutter_controller_) {
+        for (HWND window : {hwnd, flutter_controller_->view()->GetNativeWindow()}) {
+          flutter_controller_->engine()->ProcessExternalWindowMessage(
+              window, WM_SHOWWINDOW, FALSE, 0);
+        }
+      }
+      return handled;
+    }
   }
 
   return Win32Window::MessageHandler(hwnd, message, wparam, lparam);
